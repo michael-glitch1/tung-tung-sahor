@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>تونغ تونغ ساهور</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#1a0a2e; overflow:hidden; font-family:'Georgia',serif; }
+#canvas { display:block; }
+#ui {
+  position:fixed; top:0; left:0; right:0;
+  display:flex; justify-content:space-between; align-items:center;
+  padding:16px 24px;
+  background:linear-gradient(to bottom,rgba(0,0,0,0.7),transparent);
+  pointer-events:none; z-index:10;
+}
+#score-box { color:#f5c842; font-size:1.4rem; text-shadow:0 0 10px #f5c84288; letter-spacing:2px; }
+#lives { font-size:1.6rem; letter-spacing:4px; }
+#overlay {
+  position:fixed; inset:0;
+  display:flex; flex-direction:column;
+  align-items:center; justify-content:center;
+  background:rgba(10,4,30,0.92); z-index:20; color:#f5c842;
+}
+#overlay h1 { font-size:clamp(2rem,8vw,4rem); text-shadow:0 0 30px #f5c842; margin-bottom:12px; letter-spacing:4px; }
+#overlay p { color:#c9a96e; font-size:1rem; margin-bottom:32px; text-align:center; line-height:1.8; }
+#start-btn {
+  background:linear-gradient(135deg,#f5c842,#e07b20);
+  color:#1a0a2e; border:none; padding:14px 48px; font-size:1.3rem;
+  border-radius:50px; cursor:pointer; font-family:inherit; font-weight:bold;
+  box-shadow:0 0 30px #f5c84255; transition:transform 0.1s;
+}
+#start-btn:hover { transform:scale(1.05); }
+#controls {
+  position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+  display:flex; gap:12px; z-index:10;
+}
+.ctrl-btn {
+  width:64px; height:64px;
+  background:rgba(245,200,66,0.15); border:2px solid rgba(245,200,66,0.4);
+  border-radius:50%; color:#f5c842; font-size:1.6rem; cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  backdrop-filter:blur(4px); user-select:none; -webkit-user-select:none;
+  touch-action:manipulation;
+}
+.ctrl-btn:active { background:rgba(245,200,66,0.35); }
+#speed-bar-wrap {
+  position:fixed; bottom:100px; left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:10px; z-index:10;
+  color:#f5c84299; font-size:0.8rem;
+}
+#speed-bar { width:120px; height:6px; background:#ffffff22; border-radius:3px; overflow:hidden; }
+#speed-fill { height:100%; background:linear-gradient(to right,#f5c842,#ff6b00); border-radius:3px; transition:width 0.3s; }
+#combo {
+  position:fixed; top:80px; left:50%; transform:translateX(-50%);
+  color:#ff6b00; font-size:1.5rem; text-shadow:0 0 15px #ff6b00;
+  opacity:0; transition:opacity 0.3s; z-index:10; pointer-events:none;
+}
+#loading {
+  position:fixed; inset:0; display:flex;
+  align-items:center; justify-content:center;
+  background:rgba(10,4,30,0.95); z-index:30; color:#f5c842;
+  font-size:1.2rem; letter-spacing:2px;
+}
+#loading .spinner {
+  width:40px; height:40px; border:4px solid #f5c84233;
+  border-top:4px solid #f5c842; border-radius:50%;
+  animation:spin 0.8s linear infinite; margin-bottom:16px;
+}
+@keyframes spin { to { transform:rotate(360deg) } }
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+</style>
+</head>
+<body>
+<div id="loading"><div style="text-align:center"><div class="spinner" style="margin:0 auto 16px"></div>جاري تحميل اللعبة...</div></div>
+<canvas id="canvas"></canvas>
+<div id="ui"><div id="score-box">⭐ <span id="score">0</span></div><div id="lives">❤️❤️❤️</div></div>
+<div id="combo"></div>
+<div id="speed-bar-wrap">🔥 السرعة <div id="speed-bar"><div id="speed-fill" style="width:20%"></div></div></div>
+<div id="controls">
+  <button class="ctrl-btn" id="btn-left">⬅️</button>
+  <button class="ctrl-btn" id="btn-jump">⬆️</button>
+  <button class="ctrl-btn" id="btn-right">➡️</button>
+</div>
+<div id="overlay">
+  <div style="font-size:5rem;margin-bottom:16px;animation:bob 1s ease-in-out infinite">🪵</div>
+  <h1>تونغ تونغ ساهور</h1>
+  <p>ساعد الكائن الخشبي على الهروب!<br/>تجنّب العقبات واجمع النجوم<br/>⬅️ ➡️ للتحريك &nbsp;|&nbsp; ⬆️ للقفز</p>
+  <button id="start-btn">▶ ابدأ اللعبة</button>
+  <p style="margin-top:16px;font-size:0.8rem;color:#6b4c2a">WASD أو الأسهم على لوحة المفاتيح</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ══════════════════════════════════════════
+// 🎵 الصوت الفكاهي
+// ══════════════════════════════════════════
+function playAli() {
+  try {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance("الامامو علي بالاسد بشر");
+      u.lang = 'ar-SA'; u.rate = 1.25; u.pitch = 0.65; u.volume = 1;
+      window.speechSynthesis.speak(u);
+    }
+  } catch(e) {}
+}
+
+let AC = null;
+function initAudio() {
+  if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+  if (AC.state === 'suspended') AC.resume();
+}
+function beep(f,d,t='sine',v=0.3){try{initAudio();const o=AC.createOscillator(),g=AC.createGain();o.connect(g);g.connect(AC.destination);o.type=t;o.frequency.value=f;g.gain.setValueAtTime(v,AC.currentTime);g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+d);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+function playJump(){beep(350,0.08);setTimeout(()=>beep(500,0.08),60)}
+function playCoin(){beep(880,0.08);setTimeout(()=>beep(1100,0.1),60)}
+function playHit(){beep(200,0.3,'sawtooth',0.4)}
+function playDie(){[350,280,210,140,70].forEach((f,i)=>setTimeout(()=>beep(f,0.2,'sawtooth',0.3),i*120))}
+function playWinSound(){[523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,0.3),i*150));setTimeout(()=>playAli(),700)}
+
+// ══════════════════════════════════════════
+// 🎮 اللعبة - تبدأ عند ضغط "ابدأ" فقط
+// ══════════════════════════════════════════
+
+// متغيرات اللعبة
+let scene, camera, renderer, char, clock;
+let gameRunning = false, score = 0, lives = 3, speed = 0.12;
+let spawnTimer = 0, spawnInterval = 60, currentLane = 1, targetX = 0;
+let isJumping = false, jumpVy = 0, charY = 0, animT = 0, invincible = 0, combo = 0, comboTimer = 0, hasWon = false;
+const LANE_W = 1.6, LANES = [-LANE_W, 0, LANE_W];
+const stars = [], obstacles = [], roadSegs = [], sideObjs = [];
+const SEG_LEN = 20, NUM_SEGS = 6;
+
+// عناصر الواجهة
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const comboEl = document.getElementById('combo');
+const speedFill = document.getElementById('speed-fill');
+const overlay = document.getElementById('overlay');
+const startBtn = document.getElementById('start-btn');
+const loadingEl = document.getElementById('loading');
+
+function updateLivesUI() {
+  livesEl.textContent = '❤️'.repeat(Math.max(0,lives)) + '🖤'.repeat(Math.max(0,3-lives));
+}
+function showCombo(n) {
+  comboEl.textContent = `🔥 COMBO x${n}!`;
+  comboEl.style.opacity = '1';
+  clearTimeout(comboEl._t);
+  comboEl._t = setTimeout(()=>comboEl.style.opacity='0',1000);
+}
+
+// تهيئة اللعبة مباشرة (Three.js محمل)
+function initGame() {
+  const canvas = document.getElementById('canvas');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0d0520);
+  scene.fog = new THREE.Fog(0x0d0520, 20, 60);
+
+  camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 200);
+  camera.position.set(0, 5, 12);
+  camera.lookAt(0, 1, 0);
+
+  window.addEventListener('resize', () => {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+  });
+
+  // إضاءة
+  scene.add(new THREE.AmbientLight(0x2a1a4a, 0.8));
+  const sun = new THREE.DirectionalLight(0xffeebb, 1.5);
+  sun.position.set(5, 10, 5);
+  sun.castShadow = true;
+  sun.shadow.mapSize.width = 1024;
+  sun.shadow.mapSize.height = 1024;
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight(0x4488ff, 0.5);
+  rim.position.set(-5, 3, -5);
+  scene.add(rim);
+
+  // مواد
+  const wm = new THREE.MeshStandardMaterial({ color:0xc68642, roughness:0.8, metalness:0 });
+  const em = new THREE.MeshStandardMaterial({ color:0xffffff });
+  const pm = new THREE.MeshStandardMaterial({ color:0x111111 });
+  const tm = new THREE.MeshStandardMaterial({ color:0xffffee });
+  const rm = new THREE.MeshStandardMaterial({ color:0x1a1030, roughness:1 });
+  const lm = new THREE.MeshStandardMaterial({ color:0x443366 });
+  const sm = new THREE.MeshStandardMaterial({ color:0xffd700, emissive:0xffaa00, emissiveIntensity:0.5 });
+  const om = new THREE.MeshStandardMaterial({ color:0xcc3322, roughness:0.7 });
+
+  // شخصية اللعبة
+  char = new THREE.Group();
+  
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22,0.18,1.1,10), wm);
+  body.position.y = 1.1; body.castShadow = true; char.add(body);
+  
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.32,12,10), wm);
+  head.position.y = 1.9; head.castShadow = true; char.add(head); char._head = head;
+  
+  [-0.12,0.12].forEach(x => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08,8,8), em);
+    eye.position.set(x,1.95,0.27); char.add(eye);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.045,8,8), pm);
+    pupil.position.set(x,1.93,0.34); char.add(pupil);
+  });
+  
+  for(let i=0;i<5;i++){
+    const a = (i/4-0.5)*0.6;
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.06,0.04), tm);
+    t.position.set(Math.sin(a)*0.15,1.72+Math.cos(a)*0.06,0.29); char.add(t);
+  }
+  
+  [-1,1].forEach((s,i) => {
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.04,0.7,8), wm);
+    arm.rotation.z = s*0.9; arm.position.set(s*0.42,1.35,0); arm.castShadow = true;
+    char.add(arm); char[`_arm${i}`] = arm;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.05,0.75,8), wm);
+    leg.position.set(s*0.12,0.38,0); leg.castShadow = true;
+    char.add(leg); char[`_leg${i}`] = leg;
+  });
+  
+  char.position.set(0,0,0);
+  scene.add(char);
+
+  // الطريق
+  for(let i=0;i<NUM_SEGS;i++) {
+    const g = new THREE.Group();
+    const r = new THREE.Mesh(new THREE.BoxGeometry(6,0.1,SEG_LEN), rm);
+    r.receiveShadow = true; g.add(r);
+    [-LANE_W/2, LANE_W/2].forEach(x => {
+      for(let dz=-SEG_LEN/2; dz<SEG_LEN/2; dz+=2) {
+        const l = new THREE.Mesh(new THREE.BoxGeometry(0.06,0.11,0.8), lm);
+        l.position.set(x,0,dz); g.add(l);
+      }
+    });
+    g.position.set(0,-0.05,-i*SEG_LEN+SEG_LEN*2);
+    scene.add(g);
+    roadSegs.push(g);
+  }
+
+  // الديكور الجانبي
+  for(let i=0;i<20;i++) {
+    const z = -i*6;
+    [-4.5,4.5].forEach(x => {
+      const h = 1+Math.random()*2;
+      const geo = Math.random()>0.5
+        ? new THREE.CylinderGeometry(0.1,0.15,h,6)
+        : new THREE.ConeGeometry(0.4+Math.random()*0.3,h,7);
+      const mat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setHSL(0.28+Math.random()*0.1,0.6,0.2+Math.random()*0.15)
+      });
+      const m = new THREE.Mesh(geo,mat);
+      m.position.set(x,h/2-0.05,z+(Math.random()-0.5)*4);
+      m.castShadow = true;
+      scene.add(m);
+      sideObjs.push(m);
+    });
+  }
+
+  clock = new THREE.Clock();
+  
+  // إخفاء شاشة التحميل
+  loadingEl.style.display = 'none';
+  
+  // بدء الحلقة الرئيسية
+  animate();
+  console.log('✅ اللعبة جاهزة!');
+}
+
+// دوال اللعبة
+function makeStar(lane,z) {
+  const sm = new THREE.MeshStandardMaterial({ color:0xffd700, emissive:0xffaa00, emissiveIntensity:0.5 });
+  const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.25,0), sm);
+  m.position.set(LANES[lane],1.2,z);
+  m.castShadow = true;
+  scene.add(m);
+  stars.push({mesh:m, lane, alive:true});
+}
+
+function makeObstacle(lane,z,type='box') {
+  const om = new THREE.MeshStandardMaterial({ color:0xcc3322, roughness:0.7 });
+  const geo = type==='box' ? new THREE.BoxGeometry(0.9,1.2,0.9) : new THREE.CylinderGeometry(0.3,0.4,1.4,8);
+  const m = new THREE.Mesh(geo, om);
+  m.position.set(LANES[lane],0.7,z);
+  m.castShadow = true;
+  scene.add(m);
+  obstacles.push({mesh:m, lane, alive:true});
+}
+
+function spawnWave() {
+  const z = -40;
+  const p = Math.floor(Math.random()*5);
+  if(p===0) {
+    const l = Math.floor(Math.random()*3);
+    makeObstacle(l,z);
+    [0,1,2].filter(x=>x!==l).forEach(x=>makeStar(x,z));
+  } else if(p===1) {
+    const l = Math.floor(Math.random()*3);
+    [0,1,2].filter(x=>x!==l).forEach(x=>makeObstacle(x,z));
+    makeStar(l,z);
+  } else if(p===2) {
+    [0,1,2].forEach(l=>makeStar(l,z-l*2));
+  } else if(p===3) {
+    makeObstacle(Math.floor(Math.random()*3),z,'cyl');
+    makeStar(1,z-4);
+  } else {
+    makeObstacle(Math.floor(Math.random()*3),z);
+    makeStar(Math.floor(Math.random()*3),z-6);
+  }
+}
+
+function resetGame() {
+  // تنظيف
+  [...stars,...obstacles].forEach(o => { scene.remove(o.mesh); o.mesh.geometry.dispose(); });
+  stars.length = 0;
+  obstacles.length = 0;
+  
+  // إعادة تعيين القيم
+  score = 0; lives = 3; speed = 0.12; spawnTimer = 0; spawnInterval = 60;
+  currentLane = 1; targetX = 0; isJumping = false; jumpVy = 0; charY = 0;
+  invincible = 0; combo = 0; comboTimer = 0; hasWon = false;
+  
+  char.position.set(0,0,0);
+  scoreEl.textContent = '0';
+  updateLivesUI();
+  speedFill.style.width = '20%';
+  gameRunning = true;
+  console.log('🎮 اللعبة بدأت!');
+}
+
+// التحكم
+function goLeft() { if(!gameRunning) return; if(currentLane>0){ currentLane--; targetX=LANES[currentLane]; } }
+function goRight() { if(!gameRunning) return; if(currentLane<2){ currentLane++; targetX=LANES[currentLane]; } }
+function doJump() { if(!gameRunning) return; if(!isJumping){ isJumping=true; jumpVy=0.18; playJump(); } }
+
+// ربط الأزرار
+document.getElementById('btn-left').addEventListener('click', goLeft);
+document.getElementById('btn-right').addEventListener('click', goRight);
+document.getElementById('btn-jump').addEventListener('click', doJump);
+
+window.addEventListener('keydown', e => {
+  if(e.key==='ArrowLeft'||e.key==='a') goLeft();
+  if(e.key==='ArrowRight'||e.key==='d') goRight();
+  if(e.key==='ArrowUp'||e.key==='w'||e.key===' ') doJump();
+});
+
+// لمس
+let tx=0,ty=0;
+document.addEventListener('touchstart', e => { tx=e.touches[0].clientX; ty=e.touches[0].clientY; }, {passive:true});
+document.addEventListener('touchend', e => {
+  const dx=e.changedTouches[0].clientX-tx;
+  const dy=e.changedTouches[0].clientY-ty;
+  if(Math.abs(dy)>Math.abs(dx) && dy<-30) doJump();
+  else if(dx<-30) goLeft();
+  else if(dx>30) goRight();
+}, {passive:true});
+
+// 🎯 زر البداية - الحل النهائي!
+startBtn.addEventListener('click', function(e) {
+  e.preventDefault();
+  
+  // تشغيل الصوت
+  initAudio();
+  
+  // إخفاء شاشة البداية
+  overlay.style.display = 'none';
+  
+  // بدء اللعبة
+  resetGame();
+  
+  console.log('▶️ بدأت اللعبة!');
+});
+
+// النتائج
+function showWin() {
+  const ov = document.getElementById('overlay');
+  ov.querySelector('h1').textContent = '🎉 الامامو علي بالاسد بشر! 🎉';
+  ov.querySelector('p').innerHTML = `تهانينا! وصلت لـ <strong style="color:#f5c842;font-size:1.5rem">100 نقطة</strong>!<br>🌟 حظ سعيد 🌟`;
+  startBtn.textContent = '🔄 العب مجدداً';
+  ov.style.display = 'flex';
+}
+
+function showGameOver() {
+  const ov = document.getElementById('overlay');
+  ov.querySelector('h1').textContent = '💀 انتهت اللعبة';
+  ov.querySelector('p').innerHTML = `نقاطك: <strong style="color:#f5c842;font-size:1.5rem">${score}</strong><br>حاول مجدداً!`;
+  startBtn.textContent = '🔄 إعادة المحاولة';
+  ov.style.display = 'flex';
+}
+
+// الحلقة الرئيسية
+function animate() {
+  requestAnimationFrame(animate);
+  
+  if(!scene || !renderer || !camera) return;
+  
+  if(gameRunning) {
+    const dt = clock.getDelta();
+    animT += dt;
+    speed = Math.min(0.35, speed + 0.00003);
+    speedFill.style.width = Math.round(((speed-0.12)/0.23)*100)+'%';
+    
+    spawnTimer++;
+    if(spawnTimer >= spawnInterval) {
+      spawnTimer=0;
+      spawnInterval = Math.max(30, spawnInterval-0.2);
+      spawnWave();
+    }
+    
+    // تحريك الطريق
+    roadSegs.forEach(seg => {
+      seg.position.z += speed * 60 * dt;
+      if(seg.position.z > SEG_LEN*2) seg.position.z -= SEG_LEN*NUM_SEGS;
+    });
+    sideObjs.forEach(o => {
+      o.position.z += speed * 60 * dt;
+      if(o.position.z > 15) o.position.z -= 120;
+    });
+    
+    // النجوم
+    stars.forEach(s => {
+      if(!s.alive) return;
+      s.mesh.position.z += speed * 60 * dt;
+      s.mesh.rotation.y += dt*2;
+      if(s.mesh.position.z > 8) { scene.remove(s.mesh); s.alive=false; combo=0; return; }
+      const dx=Math.abs(s.mesh.position.x-char.position.x);
+      const dz=Math.abs(s.mesh.position.z-char.position.z);
+      const dy=Math.abs(s.mesh.position.y-(char.position.y+charY+1.2));
+      if(dx<0.7 && dz<1 && dy<0.8) {
+        scene.remove(s.mesh); s.alive=false;
+        combo++; comboTimer=120;
+        const pts = combo>=3 ? combo*2 : 1;
+        score += pts;
+        scoreEl.textContent = score;
+        playCoin();
+        if(score>=100 && !hasWon) {
+          hasWon=true;
+          gameRunning=false;
+          playWinSound();
+          setTimeout(()=>showWin(),1500);
+        }
+        if(combo>=3) showCombo(combo);
+      }
+    });
+    
+    // العقبات
+    if(invincible>0) invincible--;
+    obstacles.forEach(o => {
+      if(!o.alive) return;
+      o.mesh.position.z += speed * 60 * dt;
+      o.mesh.rotation.y += dt*0.5;
+      if(o.mesh.position.z > 8) { scene.remove(o.mesh); o.alive=false; return; }
+      if(invincible>0) return;
+      const dx=Math.abs(o.mesh.position.x-char.position.x);
+      const dz=Math.abs(o.mesh.position.z-char.position.z);
+      const ct=charY+1.2;
+      if(dx<0.6 && dz<0.8 && ct>0.4) {
+        scene.remove(o.mesh); o.alive=false;
+        lives--; combo=0;
+        updateLivesUI();
+        playHit();
+        invincible=90;
+        camera.position.x = (Math.random()-0.5)*0.5;
+        setTimeout(()=>camera.position.x=0,200);
+        if(lives<=0) {
+          gameRunning=false;
+          playDie();
+          setTimeout(()=>showGameOver(),800);
+        }
+      }
+    });
+    
+    if(comboTimer>0){ comboTimer--; if(comboTimer===0) combo=0; }
+    
+    char.position.x += (targetX-char.position.x)*0.18;
+    
+    if(isJumping){
+      charY += jumpVy;
+      jumpVy -= 0.012;
+      if(charY<=0){ charY=0; jumpVy=0; isJumping=false; }
+    }
+    char.position.y = charY;
+    
+    // تحريك الأطراف
+    const sway = Math.sin(animT*10)*0.35;
+    if(char._leg0) char._leg0.rotation.x = sway;
+    if(char._leg1) char._leg1.rotation.x = -sway;
+    if(char._arm0) char._arm0.rotation.z = 0.9+Math.sin(animT*10)*0.3;
+    if(char._arm1) char._arm1.rotation.z = -0.9-Math.sin(animT*10)*0.3;
+    if(char._head) char._head.rotation.y = Math.sin(animT*3)*0.1;
+    
+    char.visible = invincible===0 || Math.floor(invincible/6)%2===0;
+    
+    camera.position.x += (char.position.x*0.3-camera.position.x)*0.05;
+    camera.position.y = 5+charY*0.3;
+  }
+  
+  renderer.render(scene, camera);
+}
+
+// بدء تهيئة اللعبة عند تحميل الصفحة
+initGame();
+</script>
+</body>
+</html>
